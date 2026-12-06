@@ -156,8 +156,20 @@ Cada línea es `{"event":"activation","confidence":0.93,"at":...}`. Si en una ho
 Backend: `assistant_config.py`, `assistant.json`, `spanish_wake.py`, `conversation_voice.py`, `resident_voice.py`, `tv_control.py` (y `deploy-backend.sh` ya los incluye). El `assistant.json` del piloto debe quedar en `/opt/doha-voice/pilot/assistant.json`; si el archivo instalado tiene `wake_enabled: false`, el residente arrancará en modo botón.
 
 ```powershell
+# 1. Subir backend y configuración a /data/local/tmp
+foreach ($f in "assistant_config.py","spanish_wake.py","conversation_voice.py","resident_voice.py","tv_control.py") {
+  adb -s ZY227BCQ85 push "backend\$f" "/data/local/tmp/$f"
+}
+adb -s ZY227BCQ85 push deploy-backend.sh /data/local/tmp/deploy-backend.sh
 adb -s ZY227BCQ85 push config\assistant.json /data/local/tmp/assistant.json
+# 2. Copiar al piloto (deploy-backend.sh ya incluye los .py y assistant.json)
+adb -s ZY227BCQ85 shell "su -c 'sh /data/local/tmp/deploy-backend.sh'"
 adb -s ZY227BCQ85 shell "su -c 'cp /data/local/tmp/assistant.json /data/local/linux/debian-final/opt/doha-voice/pilot/assistant.json && chown 10218:10218 /data/local/linux/debian-final/opt/doha-voice/pilot/assistant.json && chmod 640 /data/local/linux/debian-final/opt/doha-voice/pilot/assistant.json'"
 ```
 
-Después, reiniciar con `restart-all.sh` y comprobar `andromeda-resident-control.sh status`.
+Después, reiniciar con `restart-all.sh` y comprobar `andromeda-resident-control.sh status`:
+
+```powershell
+adb -s ZY227BCQ85 shell "su -c 'sh /data/local/doha-voice/restart-all.sh'"
+adb -s ZY227BCQ85 shell "su -c 'sh /data/local/doha-voice/andromeda-resident-control.sh status'"
+```
