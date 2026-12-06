@@ -110,7 +110,8 @@ Problema real: Andrómeda se activaba al hablar con la familia o al poner una pe
   "activation_mode": "always",
   "wake_stable_seconds": 0.32,
   "wake_min_confidence": 0.9,
-  "wake_distractors": true
+  "wake_distractors": true,
+  "single_turn": true
 }
 ```
 
@@ -122,6 +123,7 @@ Problema real: Andrómeda se activaba al hablar con la familia o al poner una pe
 - `wake_stable_seconds`: cuánto debe sostenerse la palabra en los parciales (0.32 s; antes 0.24).
 - `wake_min_confidence`: confianza mínima de Vosk (0.90; antes 0.85).
 - `wake_distractors`: si es `true`, la gramática conserva `androide`, `andrés`, `andamio`, `adormecida`, `dormida` y `[unk]`. **Esos distractores no activan nada**: solo evitan que el reconocedor fuerce «andrómeda» cuando oye otra cosa. Ponerlo en `false` deja solo `andrómeda` y `[unk]`; es un experimento, y lo más probable es que **aumente** las falsas activaciones.
+- `single_turn`: si es `true`, cada llamada atiende **un solo turno** y vuelve a la palabra clave. Ver la sección siguiente.
 
 ### Cómo funciona la compuerta de TV (solo en modo `tv`, ahora desactivada)
 
@@ -189,3 +191,51 @@ Si `restart-all.sh` imprime «residente termino antes de quedar listo» pero uno
 - Primera configuración desplegada: `activation_mode: "tv"`. Se verificó `state: running`, puerto `11436`, `VoiceService` conectado y `/health` con `{"reachable": true}`; el hilo de TV consultaba cada 15 s.
 - **Corrección el mismo día:** el usuario aclaró que usa Andrómeda para **apagar la TV**. Con la TV encendida y la palabra apagada, el asistente no servía. Se cambió a `activation_mode: "always"` y se redesplegó `assistant.json`; se mantienen `0.32 s` / `0.90` y los distractores.
 - Con `always` la compuerta de TV no se crea; el uso principal vuelve a funcionar. La prueba pendiente es medir cuántas activaciones provoca el audio de Stremio/películas y, si son muchas, pasar a doble activación o KWS dedicado.
+
+## Un turno por llamada (5 de diciembre de 2026)
+
+Problema real: tras una orden o una respuesta, Andrómeda quedaba escuchando y ofrecía seguir la conversación, lo que alargaba la interacción y daba más oportunidades de captar ruido. El uso deseado es **llamar, obtener el resultado y terminar**. Para continuar, se vuelve a decir «Andrómeda» y la memoria mantiene el hilo.
+
+### Comportamiento (`single_turn: true`)
+
+- **Orden** («apaga la TV»): se ejecuta, se confirma en una frase corta («Apagando la TV.») y se vuelve a `wake`.
+- **Conversación** («¿qué es un agujero negro?»): una sola frase breve (máximo ~20 palabras), sin ofrecer más ayuda, y se vuelve a `wake`.
+- **Excepción:** si una orden todavía necesita un dato (hora, tema, «¿cuál?») o una confirmación («¿lo guardo?»), la sesión **sí sigue escuchando** hasta completarla o cancelarla. Es lo que permite decir «pon una alarma» y responder «mañana a las siete» sin repetir la palabra.
+- La memoria (`model.memory` y `conversation_store`) **no se borra** al terminar: la próxima llamada puede retomar el tema. Volver a `wake` no cierra la conversación guardada.
+- Los mensajes de sistema piden una sola frase breve, sin preguntas de seguimiento; solo se pregunta el dato imprescindible.
+
+La decisión vive en `conversation_voice.continue_listening(timers, turn, single_turn)`, cubierta por pruebas: con `single_turn` solo se sigue si `timers.pending_dialogue` o `timers.pending_confirm` están activos; sin `single_turn` se conserva el comportamiento clásico de seguimiento.
+
+### Compatibilidad
+
+- `single_turn` se valida como booleano en `assistant_config.py` y por defecto es `true` si falta en el archivo.
+- En `session`/`serve` el valor por defecto es `False` para no alterar las pruebas existentes; producción pasa `SETTINGS['single_turn']`.
+- El APK no cambió: los eventos de estado (`wake`/`command`), `followup_offer` y `offered_more` ya existían. Al volver a `wake`, la app simplemente deja de mostrar el turno de seguimiento.
+
+### Despliegue de este cambio
+
+Archivos de backend y configuración: `assistant_config.py`, `assistant.json`, `conversation_voice.py`, `resident_voice.py`, `assistant_tools_model.py`, `cloud_model.py`, `timer_trial_model.py`, `assistant_tools_trial.py`. No requiere APK nuevo.
+
+```powershell
+foreach ($f in "assistant_config.py","conversation_voice.py","resident_voice.py","assistant_tools_model.py","cloud_model.py","timer_trial_model.py","assistant_tools_trial.py") {
+  adb -s ZY227BCQ85 push "backend\$f" "/data/local/tmp/$f"
+}
+adb -s ZY227BCQ85 push config\assistant.json /data/local/tmp/assistant.json
+$P = "/data/local/linux/debian-final/opt/doha-voice/pilot"
+foreach ($f in "assistant_config.py","conversation_voice.py","resident_voice.py","assistant_tools_model.py","cloud_model.py","timer_trial_model.py","assistant_tools_trial.py","assistant.json") {
+  adb -s ZY227BCQ85 shell "su -c 'cp /data/local/tmp/$f $P/$f && chown 10218:10218 $P/$f && chmod 640 $P/$f'"
+}
+adb -s ZY227BCQ85 shell "su -c 'sh /data/local/doha-voice/restart-all.sh'"
+```
+
+### Prueba de aceptación de un turno
+
+1. «Andrómeda, apaga la TV» → `Apagando la TV.` y vuelve a `wake` sin pedir nada más.
+2. Una pregunta normal → una frase y vuelve a `wake`; **no** queda escuchando.
+3. Volver a llamar y preguntar por lo anterior → la memoria responde con el hilo.
+4. «Andrómeda, pon una alarma» → pregunta la hora y **sí** sigue escuchando; al darla, confirma y termina.
+
+### Validación de la suite
+
+- Pruebas dirigidas: 81 OK (`test_spanish_wake`, `test_conversation_voice`, `test_continuous_voice`, `test_affirmation`, `test_tv_intents`).
+- Suite amplia (10 módulos de herramientas/diálogos): 139 pruebas, 21 fallos y 6 errores **idénticos en `HEAD`**; se comparó con un worktree limpio y no hay regresiones de este cambio.

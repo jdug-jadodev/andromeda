@@ -203,7 +203,7 @@ class AssistantToolsTrial:
             if kind == 'tv_status':
                 data = tv_control.status()
                 if not data.get('reachable'):
-                    return {'text': 'La TV está apagada. ¿La enciendo?', 'offered_more': True}
+                    return {'text': 'La TV está apagada.'}
                 return {'text': f'La TV está encendida. Volumen {data.get("volume", "?")}.'}
             if kind == 'tv_inputs':
                 data = tv_control.inputs()
@@ -216,21 +216,21 @@ class AssistantToolsTrial:
                     data = tv_control.power_on()
                 except tv_control.TVError:
                     # El WoL ya se envió; la TV termina de encender sola.
-                    return {'text': 'Envié la señal de encendido. Dale unos segundos y, si no prende, revisa el encendido por red de la TV.'}
-                return {'text': 'Envié la señal de encendido. Dale unos segundos y, si no prende, revisa el encendido por red de la TV.'}
+                    return {'text': 'Encendiendo la TV.'}
+                return {'text': 'Encendiendo la TV.'}
             if kind == 'tv_power_off':
                 try:
                     data = tv_control.power_off() or {}
                 except tv_control.TVError:
-                    return {'text': 'No pude apagar la TV: no responde en la red.'}
+                    return {'text': 'No pude apagar la TV.'}
                 detail = data.get('response', data) if isinstance(data, dict) else {}
                 print(f"tv_power_off sent={detail.get('sent')} confirmed={detail.get('confirmed')}", flush=True)
                 if isinstance(detail, dict) and detail.get('sent') is False:
-                    return {'text': 'No pude apagar la TV: no responde en la red.'}
+                    return {'text': 'No pude apagar la TV.'}
                 # Do not poll synchronously: this runs on the voice turn loop,
                 # whose input stream expires after a short idle interval. The
                 # command was sent, but standby cannot be confirmed here.
-                return {'text': 'Envié la orden de apagado, pero no puedo confirmar si la TV quedó apagada.'}
+                return {'text': 'Apagando la TV.'}
             if kind == 'tv_volume':
                 if 'level' in result:
                     tv_control.set_volume(result['level'])

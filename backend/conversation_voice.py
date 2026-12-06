@@ -39,9 +39,10 @@ MAX_TEXT_UNITS = 5700  # Same text budget as six maximum-sized 0.5 turns.
 def text_units(text):
     return len(text.encode('utf-16-le')) // 2  # Match Android String.length().
 
-SYSTEM = (f'Eres {SETTINGS["name"]}, una asistente conversacional. Responde en español en una o dos frases breves, '
-          'manteniendo el hilo. Esta sesión no tiene herramientas, acceso a Internet ni control de dispositivos. '
-          'No afirmes que has ejecutado acciones ni que consultaste datos actuales.')
+SYSTEM = (f'Eres {SETTINGS["name"]}, una asistente conversacional. Responde en español en una sola frase breve '
+          '(máximo 20 palabras), manteniendo el hilo. No hagas preguntas de seguimiento ni ofrezcas más ayuda: '
+          'la persona volverá a llamarte si quiere continuar. Esta sesión no tiene herramientas, acceso a Internet '
+          'ni control de dispositivos. No afirmes que has ejecutado acciones ni que consultaste datos actuales.')
 
 # Solo metadatos de activación (hora y confianza): nunca audio ni transcripción.
 WAKE_LOG = '/tmp/andromeda-wake.log'
@@ -64,6 +65,20 @@ def tv_power_state():
         import tv_control
         _TV_POWER = tv_control.TVPowerState().start()
     return _TV_POWER
+
+
+def continue_listening(timers, turn, single_turn):
+    """Con un turno por llamada solo se sigue escuchando si hace falta.
+
+    Una orden que pide un dato (hora, tema) o una confirmación deja el diálogo
+    pendiente y debe seguir. Cualquier otro turno termina y vuelve a la palabra
+    clave; la memoria queda para la próxima llamada.
+    """
+    if not single_turn:
+        return not turn.get('automatic')
+    return bool(timers is not None and (
+        getattr(timers, 'pending_dialogue', False)
+        or getattr(timers, 'pending_confirm', None) is not None))
 
 
 def conversational_reply(message, finish_reason):
@@ -605,7 +620,7 @@ class ConversationModel:
         self.cancel_generation()
 
 
-def session(conn, detector, model, limit, resource_check, source='microphone', context_id=None, entry=None, timer_trial=False, assistant_tools=False, guided_agenda=False, continuous_voice=False, alarm_lifecycle=False, confirmed_volume=False, reminder_read=False, reminder_clarification=False, reminder_deletion=False, tv_enabled=False, wake_tv_gate=False, conversation_store=None, remote_memory=False):
+def session(conn, detector, model, limit, resource_check, source='microphone', context_id=None, entry=None, timer_trial=False, assistant_tools=False, guided_agenda=False, continuous_voice=False, alarm_lifecycle=False, confirmed_volume=False, reminder_read=False, reminder_clarification=False, reminder_deletion=False, tv_enabled=False, wake_tv_gate=False, single_turn=False, conversation_store=None, remote_memory=False):
     from vosk import KaldiRecognizer, SetLogLevel
     from continuous_voice import (ContextReset, ContinuousVoiceFault, packet as context_packet, ACTION_WINDOW_MS, CHECKPOINT_TURNS,
         MAX_EPOCH_TURNS, STREAM_START_MS, STREAM_IDLE_MS, VOICE_POLICY, RESET_POLICY)
@@ -721,7 +736,7 @@ def session(conn, detector, model, limit, resource_check, source='microphone', c
         if audio_freshness is not None: audio_freshness.clear_gap()
         turn['answer'], turn['close_reason'] = answer, close_reason
         state = 'speech'
-        turn['offered_more'] = not bool(close_reason) if offered_more is None else offered_more
+        turn['offered_more'] = False if single_turn else (not bool(close_reason) if offered_more is None else offered_more)
         if turn.get('remote'):
             remote_origin_pending = timers is not None and timers.pending_dialogue
         emit({'type': 'say', 'text': answer, 'id': turn['id'], 'turn_id': turn['id'],
@@ -924,7 +939,7 @@ def session(conn, detector, model, limit, resource_check, source='microphone', c
                         **({'voice_lifetime_policy': VOICE_POLICY, 'dialogue_reset_policy': RESET_POLICY,
                             'action_window_ms': ACTION_WINDOW_MS, 'stream_start_ms': STREAM_START_MS, 'stream_idle_ms': STREAM_IDLE_MS} if continuous_voice else {}),
                       'restored_turns': len(model.memory.pairs), 'continuous_chat': True,
-                       'listen_idle_ms': LISTEN_IDLE_MS, 'followup_offer': True, 'closing_farewell': True,
+                       'listen_idle_ms': LISTEN_IDLE_MS, 'followup_offer': not single_turn, 'closing_farewell': True,
                        'voice_entry': entry is not None, 'context_id': context_id,
                        'speech_interrupt': True,
                         **({'memory_store': 'sqlite_debian_v1', 'catalog': _client_catalog(conversation_store)} if conversation_store is not None else {})})
@@ -1160,7 +1175,7 @@ def session(conn, detector, model, limit, resource_check, source='microphone', c
                                 closed()
                                 if not continuous_voice: return
                                 request_context('dialogue_closed'); continue
-                            completed_turn(not turn.get('automatic'))
+                            completed_turn(continue_listening(timers, turn, single_turn))
                         elif action in {'tts_failed', 'tts_interrupted'}:
                             if guided_agenda: timers.spoken(turn['id'], False)
                             if not turn.get('administrative'): model.memory.unanswered(turn['text'])
@@ -1386,7 +1401,7 @@ def _stored_to_runtime(snapshot):
     return copy
 
 
-def serve(key_path, inference_key, detector, limit, cert, tls_key, source, resource_check, timer_trial=False, assistant_tools=False, resident=None, guided_agenda=False, continuous_voice=False, alarm_lifecycle=False, confirmed_volume=False, reminder_read=False, reminder_clarification=False, reminder_deletion=False, tv_enabled=False, wake_tv_gate=False):
+def serve(key_path, inference_key, detector, limit, cert, tls_key, source, resource_check, timer_trial=False, assistant_tools=False, resident=None, guided_agenda=False, continuous_voice=False, alarm_lifecycle=False, confirmed_volume=False, reminder_read=False, reminder_clarification=False, reminder_deletion=False, tv_enabled=False, wake_tv_gate=False, single_turn=False):
     from continuous_voice import ContinuousVoiceFault, END_REASONS, ProtocolWindow
     key = Path(key_path).read_text().strip()
     if len(key) < 32: raise ValueError('Missing conversation credential')
@@ -1549,7 +1564,7 @@ def serve(key_path, inference_key, detector, limit, cert, tls_key, source, resou
                                 'restored_answers': sum(len(g) == 2 for g in model.memory.pairs)}), flush=True)
                             try:
                                 end_reason = session(conn, detector, model, limit, resource_check, source, context_id, entry, timer_trial, assistant_tools,
-                                    **({'guided_agenda': True} if guided_agenda else {}), **({'continuous_voice': True} if continuous_voice else {}), **({'alarm_lifecycle':True} if alarm_lifecycle else {}), **({'confirmed_volume':True} if confirmed_volume else {}), **({'reminder_read':True} if reminder_read else {}), **({'reminder_clarification':True} if reminder_clarification else {}), **({'reminder_deletion':True} if reminder_deletion else {}), **({'tv_enabled': True} if tv_enabled else {}), **({'wake_tv_gate': True} if wake_tv_gate else {}), conversation_store=conversation_store, remote_memory=remote_store)
+                                    **({'guided_agenda': True} if guided_agenda else {}), **({'continuous_voice': True} if continuous_voice else {}), **({'alarm_lifecycle':True} if alarm_lifecycle else {}), **({'confirmed_volume':True} if confirmed_volume else {}), **({'reminder_read':True} if reminder_read else {}), **({'reminder_clarification':True} if reminder_clarification else {}), **({'reminder_deletion':True} if reminder_deletion else {}), **({'tv_enabled': True} if tv_enabled else {}), **({'wake_tv_gate': True} if wake_tv_gate else {}), **({'single_turn': True} if single_turn else {}), conversation_store=conversation_store, remote_memory=remote_store)
                             except ContinuousVoiceFault as fault:
                                 if not continuous_voice: raise
                                 if getattr(fault,'technical',None) is not None:

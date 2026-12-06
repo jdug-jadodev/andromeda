@@ -8,7 +8,7 @@ import copy
 from conversation_voice import ConversationModel, conversational_reply
 from timer_proposals import TIMER_TOOL, TimerValidationError, direct_timer_prefix, literal_seconds, selected_timer_seconds
 
-TIMER_SYSTEM = ('Eres Andrómeda. Responde en español en una o dos frases breves. '
+TIMER_SYSTEM = ('Eres Andrómeda. Responde en español en una sola frase breve (máximo 20 palabras); no ofrezcas seguir la conversación. '
                 'create_timer está disponible para PROPONER un timer, temporizador o cuenta atrás con duración explícita en la petición actual. '
                 'Copia toda la duración literal en duration_text; no conviertas unidades ni inventes datos. '
                 'No propongas peticiones negadas, citadas ni hipotéticas. Si faltan datos, pregunta. '

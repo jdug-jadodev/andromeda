@@ -5,5 +5,6 @@
   "activation_mode": "always",
   "wake_stable_seconds": 0.32,
   "wake_min_confidence": 0.9,
-  "wake_distractors": true
+  "wake_distractors": true,
+  "single_turn": true
 }
