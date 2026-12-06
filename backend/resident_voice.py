@@ -78,7 +78,13 @@ def main():
         # Start the 1-second sampler only after loading ASR, so a normal cold
         # load cannot be mistaken for a stalled running monitor.
         configure(os.environ)
-        detector=SpanishWakeDetector(SETTINGS['wake_word'],Path('/opt/doha-voice/models/vosk-model-small-es-0.42'))
+        mode = SETTINGS['activation_mode']
+        wake_enabled = bool(SETTINGS['wake_enabled']) and mode != 'button'
+        detector=SpanishWakeDetector(SETTINGS['wake_word'],Path('/opt/doha-voice/models/vosk-model-small-es-0.42'),
+            stable_seconds=SETTINGS['wake_stable_seconds'],
+            minimum_confidence=SETTINGS['wake_min_confidence'],
+            enabled=wake_enabled,
+            distractors=None if SETTINGS['wake_distractors'] else [])
         monitor=Monitor(now_ms,ProcSampler(owner.pid,now_ms),deadline,
             report=lambda value:write_report(work/'metrics.json',value),stop_requested=lambda:stopping['requested'] or (work/'STOP').exists(),continuous_model=args.continuous_model)
         runtime=ContinuousResidentRuntime(owner,now_ms,monitor,enabled=True,cache_purger=lambda model:0) if args.continuous_model else ResidentRuntime(owner,now_ms,deadline,monitor)
@@ -99,7 +105,8 @@ def main():
             serve('/var/lib/andromeda-conversation/token',work/'key',detector,0 if args.continuous_voice else 300,
                 '/var/lib/andromeda-conversation/server-cert.pem','/var/lib/andromeda-conversation/server-key.pem',
                 'synthetic_pcm' if args.synthetic_input else 'microphone',runtime.check,assistant_tools=True,resident=runtime,guided_agenda=args.guided_agenda,
-                continuous_voice=args.continuous_voice,alarm_lifecycle=args.alarm_lifecycle,confirmed_volume=args.guided_agenda,reminder_read=args.guided_agenda,reminder_clarification=args.guided_agenda,reminder_deletion=args.alarm_lifecycle,tv_enabled=args.tv)
+                continuous_voice=args.continuous_voice,alarm_lifecycle=args.alarm_lifecycle,confirmed_volume=args.guided_agenda,reminder_read=args.guided_agenda,reminder_clarification=args.guided_agenda,reminder_deletion=args.alarm_lifecycle,tv_enabled=args.tv,
+                wake_tv_gate=bool(args.tv and mode == 'tv'))
         except RuntimeError as error:
             _crash('RESIDENT_RUNTIME_ERROR', f'reason={monitor.reason} error={error!r}')
             if monitor.reason not in {'manual_stop','time_limit','low_memory','battery_warm','stale_monitor','sensor_or_report_error','model_exit'}: raise

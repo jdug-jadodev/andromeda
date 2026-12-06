@@ -13,6 +13,22 @@ def load_settings():
         raise ValueError("Expected a single wake word")
     if not isinstance(data.get("wake_enabled"), bool):
         raise ValueError("Explicit wake_enabled boolean required")
+    mode = data.get("activation_mode", "tv")
+    if mode not in ("always", "tv", "button"):
+        raise ValueError("Invalid activation mode")
+    data["activation_mode"] = mode
+    stable = data.get("wake_stable_seconds", 0.32)
+    if type(stable) not in (int, float) or not 0.1 <= stable <= 1.0:
+        raise ValueError("Invalid wake stability window")
+    data["wake_stable_seconds"] = float(stable)
+    confidence = data.get("wake_min_confidence", 0.9)
+    if type(confidence) not in (int, float) or not 0.5 <= confidence <= 0.99:
+        raise ValueError("Invalid wake confidence")
+    data["wake_min_confidence"] = float(confidence)
+    distractors = data.get("wake_distractors", True)
+    if not isinstance(distractors, bool):
+        raise ValueError("Explicit wake_distractors boolean required")
+    data["wake_distractors"] = distractors
     return data
 
 

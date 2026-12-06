@@ -1,6 +1,7 @@
 """Cliente HTTP tipado de la API local de la TV. Sin shell, sin texto libre."""
 import json
 import os
+import threading
 import urllib.request
 import urllib.error
 
@@ -39,6 +40,11 @@ def _call(method, path, body=None, timeout=10):
 
 def status(timeout=10):
     return _call('GET', '/status', timeout=timeout)
+
+
+def health(timeout=6):
+    """Chequeo barato de encendido: no pide la app en primer plano."""
+    return _call('GET', '/health', timeout=timeout)
 
 
 def apps():
@@ -100,3 +106,42 @@ def open_app(name=None, app_id=None, url=None):
 
 def scene(name):
     return _call('POST', '/scene', {'name': name})
+
+
+class TVPowerState:
+    """Caché del encendido de la TV en un hilo aparte.
+
+    El bucle de audio no puede esperar a la TV: una consulta puede tardar
+    segundos y dejaría de procesar PCM. Mientras la TV esté encendida se
+    desactiva la palabra clave, porque el micrófono está en la misma mesa y
+    el audio de la película se cuela como si fuera una orden.
+    """
+
+    def __init__(self, interval=15.0, timeout=6.0):
+        self.interval = interval
+        self.timeout = timeout
+        self.on = False
+        self._stop = threading.Event()
+        self._thread = None
+        self._lock = threading.Lock()
+
+    def start(self):
+        with self._lock:
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, daemon=True, name='tv-power')
+                self._thread.start()
+        return self
+
+    def _run(self):
+        while not self._stop.is_set():
+            self.on = self._check()
+            self._stop.wait(self.interval)
+
+    def _check(self):
+        try:
+            return bool(health(timeout=self.timeout).get('reachable'))
+        except TVError:
+            return False
+
+    def stop(self):
+        self._stop.set()
