@@ -1,8 +1,10 @@
 # Andrómeda: activación española y temporizador por voz
 
 > **Estado actual (diciembre 2026):** el residente 24/7 usa `wake_enabled: true` y
-> `activation_mode: "tv"`. La palabra clave se apaga mientras la TV está encendida;
-> en ese caso se usa el menú «Hablar ahora» que ya existe (no hay botón permanente).
+> `activation_mode: "always"`. La palabra clave **debe funcionar con la TV encendida**,
+> porque el uso principal es decir «Andrómeda, apaga la TV». Los umbrales siguen
+> estrictos (`0.32 s` / `0.90`) para reducir falsos positivos. El modo `tv` (apagar la
+> palabra con la TV encendida) se descartó: dejaba inútil el comando de apagar la TV.
 > Ver «Menos falsas activaciones» al final.
 
 ## Resultado
@@ -105,7 +107,7 @@ Problema real: Andrómeda se activaba al hablar con la familia o al poner una pe
   "name": "Andrómeda",
   "wake_word": "andrómeda",
   "wake_enabled": true,
-  "activation_mode": "tv",
+  "activation_mode": "always",
   "wake_stable_seconds": 0.32,
   "wake_min_confidence": 0.9,
   "wake_distractors": true
@@ -113,20 +115,21 @@ Problema real: Andrómeda se activaba al hablar con la familia o al poner una pe
 ```
 
 - `activation_mode`:
-  - `tv` (actual): la palabra clave funciona, pero se **apaga mientras la TV esté encendida**. Para hablar en ese momento se usa el menú **«Hablar ahora»** que ya existe; no se añadió ningún botón permanente.
-  - `always`: la palabra clave funciona siempre (más falsas activaciones con TV).
+  - `always` (actual): la palabra clave funciona siempre, también con la TV encendida. Es obligatorio para poder pedir «Andrómeda, apaga la TV».
+  - `tv`: la palabra clave se apaga mientras la TV esté encendida. Se probó el 5 de diciembre y **se descartó** porque impedía el uso principal (apagar la TV). El código se conserva para quien quiera ver películas sin ninguna interrupción.
   - `button`: la palabra clave queda desactivada; solo «Hablar ahora».
 - `wake_enabled`: interruptor maestro. Si es `false`, equivale a `button`.
 - `wake_stable_seconds`: cuánto debe sostenerse la palabra en los parciales (0.32 s; antes 0.24).
 - `wake_min_confidence`: confianza mínima de Vosk (0.90; antes 0.85).
 - `wake_distractors`: si es `true`, la gramática conserva `androide`, `andrés`, `andamio`, `adormecida`, `dormida` y `[unk]`. **Esos distractores no activan nada**: solo evitan que el reconocedor fuerce «andrómeda» cuando oye otra cosa. Ponerlo en `false` deja solo `andrómeda` y `[unk]`; es un experimento, y lo más probable es que **aumente** las falsas activaciones.
 
-### Cómo funciona la compuerta de TV
+### Cómo funciona la compuerta de TV (solo en modo `tv`, ahora desactivada)
 
 - `tv_control.TVPowerState` consulta `/health` de la API local de la TV en un hilo aparte cada 15 s. El bucle de audio nunca espera a la TV.
 - Si la TV responde (encendida), el detector de palabra **no procesa audio** y se reinicia al cambiar de estado, para no arrastrar un parcial viejo.
 - Si la TV está apagada o la API no responde, la palabra clave sigue funcionando normal.
 - La activación manual (`activate`) no pasa por la compuerta: «Hablar ahora» funciona siempre.
+- Con `activation_mode: "always"` esta compuerta no se crea ni se consulta; el hilo no consume recursos.
 
 ### Registro para medir
 
@@ -142,14 +145,14 @@ Desde el PC:
 adb -s ZY227BCQ85 shell "su -c 'cat /data/local/linux/debian-final/tmp/andromeda-wake.log'"
 ```
 
-Cada línea es `{"event":"activation","confidence":0.93,"at":...}`. Si en una hora de película aparecen muchas líneas, la compuerta no está viendo la TV (revisar la API/token) o el modo es `always`. Si aparecen pocas pero siempre seguidas de una orden real, el umbral está bien. El archivo crece muy lento: solo se escribe al activarse por voz.
+Cada línea es `{"event":"activation","confidence":0.93,"at":...}`. Como ahora el modo es `always`, la meta no es 0 líneas: es que **casi todas** las líneas correspondan a una orden real y no al audio de la película. Si en una hora de película aparecen muchas líneas sin que nadie haya llamado a Andrómeda, hay que endurecer o pasar a doble activación. El archivo crece muy lento: solo se escribe al activarse por voz.
 
 ### Prueba de aceptación
 
-1. Poner una película en la TV y hablar normalmente durante 30-60 min. En modo `tv` no debe haber activaciones por voz (0 líneas nuevas).
-2. Apagar la TV y decir «Andrómeda» a 2-3 m. Debe activarse y entender la orden.
-3. Repetir con la familia hablando de fondo y la TV apagada. Si hay falsas activaciones, subir `wake_min_confidence` a 0.93-0.95 y `wake_stable_seconds` a 0.36-0.40, reiniciar y volver a medir.
-4. Si aun así la familia la activa, el siguiente paso es un detector de palabra dedicado (Porcupine/openWakeWord en español) o verificación de hablante; recortar la gramática de Vosk no es la solución.
+1. **Uso principal:** con la TV encendida, decir «Andrómeda, apaga la TV» a 2-3 m. Debe activarse y apagarla.
+2. Poner una película y hablar con la familia 30-60 min. Anotar cuántas activaciones aparecen en el log y cuántas fueron reales.
+3. Si el audio de la película activa a Andrómeda, subir `wake_min_confidence` a 0.93-0.95 y `wake_stable_seconds` a 0.36-0.40, reiniciar y volver a medir.
+4. Si aun así se activa sola, el siguiente paso es exigir «Andrómeda» dos veces cuando la TV esté encendida, o pasar a un detector de palabra dedicado (Porcupine/openWakeWord en español). Recortar la gramática de Vosk no es la solución.
 
 ### Despliegue
 
@@ -183,7 +186,6 @@ Si `restart-all.sh` imprime «residente termino antes de quedar listo» pero uno
 
 - Commit `64fba03` (y `73d7550` solo documentación), subido a `main`.
 - Backend `assistant_config.py`, `spanish_wake.py`, `conversation_voice.py`, `resident_voice.py`, `tv_control.py` y `config/assistant.json` copiados al piloto; respaldo previo en `assistant.json.pre-tv.bak`.
-- `assistant_config.SETTINGS` importado dentro del chroot confirma `wake_enabled: true`, `activation_mode: "tv"`, `0.32 s`, `0.90` y distractoradores activos.
-- Resident `state: running`, puerto `11436` escuchando y `VoiceService` conectado (`ESTAB`).
-- La TV respondió `/health` con `{"reachable": true}` y el hilo nuevo la consulta cada 15 s (`/data/local/tmp/tvapi.log`), prueba de que la compuerta está activa.
-- Aún **no** se completó la prueba de aceptación con película real; es el paso siguiente.
+- Primera configuración desplegada: `activation_mode: "tv"`. Se verificó `state: running`, puerto `11436`, `VoiceService` conectado y `/health` con `{"reachable": true}`; el hilo de TV consultaba cada 15 s.
+- **Corrección el mismo día:** el usuario aclaró que usa Andrómeda para **apagar la TV**. Con la TV encendida y la palabra apagada, el asistente no servía. Se cambió a `activation_mode: "always"` y se redesplegó `assistant.json`; se mantienen `0.32 s` / `0.90` y los distractores.
+- Con `always` la compuerta de TV no se crea; el uso principal vuelve a funcionar. La prueba pendiente es medir cuántas activaciones provoca el audio de Stremio/películas y, si son muchas, pasar a doble activación o KWS dedicado.

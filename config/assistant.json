@@ -2,7 +2,7 @@
   "name": "Andrómeda",
   "wake_word": "andrómeda",
   "wake_enabled": true,
-  "activation_mode": "tv",
+  "activation_mode": "always",
   "wake_stable_seconds": 0.32,
   "wake_min_confidence": 0.9,
   "wake_distractors": true
