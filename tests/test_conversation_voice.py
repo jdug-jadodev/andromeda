@@ -266,9 +266,7 @@ class ConversationVoiceTests(unittest.TestCase):
         events, model = self.run_session(self.utterance() + [(101000, self.ack_last)], single_turn=True)
         self.assertEqual([e['type'] for e in events], ['ready', 'state', 'thinking', 'say', 'state'])
         self.assertEqual(events[-1]['state'], 'wake')
-        # Ready describes the APK/backend capability contract; the say event
-        # below controls whether an actual follow-up is offered for this turn.
-        self.assertTrue(events[0]['followup_offer'])
+        self.assertFalse(events[0]['followup_offer'])
         self.assertFalse(any(e.get('trigger') == 'followup' for e in events))
         self.assertFalse(next(e for e in events if e['type'] == 'say')['offered_more'])
         self.assertEqual(len(model.memory.pairs), 1)

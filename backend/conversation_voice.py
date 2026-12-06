@@ -939,10 +939,7 @@ def session(conn, detector, model, limit, resource_check, source='microphone', c
                         **({'voice_lifetime_policy': VOICE_POLICY, 'dialogue_reset_policy': RESET_POLICY,
                             'action_window_ms': ACTION_WINDOW_MS, 'stream_start_ms': STREAM_START_MS, 'stream_idle_ms': STREAM_IDLE_MS} if continuous_voice else {}),
                       'restored_turns': len(model.memory.pairs), 'continuous_chat': True,
-                        # Client handshake advertises protocol capability, not this
-                        # turn's offer. Per-turn offered_more remains false in
-                        # single_turn mode; keep capability true for APK parity.
-                        'listen_idle_ms': LISTEN_IDLE_MS, 'followup_offer': True, 'closing_farewell': True,
+                       'listen_idle_ms': LISTEN_IDLE_MS, 'followup_offer': not single_turn, 'closing_farewell': True,
                        'voice_entry': entry is not None, 'context_id': context_id,
                        'speech_interrupt': True,
                         **({'memory_store': 'sqlite_debian_v1', 'catalog': _client_catalog(conversation_store)} if conversation_store is not None else {})})

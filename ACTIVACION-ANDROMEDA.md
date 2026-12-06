@@ -239,9 +239,3 @@ adb -s ZY227BCQ85 shell "su -c 'sh /data/local/doha-voice/restart-all.sh'"
 
 - Pruebas dirigidas: 81 OK (`test_spanish_wake`, `test_conversation_voice`, `test_continuous_voice`, `test_affirmation`, `test_tv_intents`).
 - Suite amplia (10 módulos de herramientas/diálogos): 139 pruebas, 21 fallos y 6 errores **idénticos en `HEAD`**; se comparó con un worktree limpio y no hay regresiones de este cambio.
-
-### Corrección de compatibilidad del saludo (5 de diciembre de 2026)
-
-Tras el reinicio, la app mostró «El backend no es la conversación restringida o el reloj no coincide». La validación exacta está en `VoiceConnection.java`: exige `followup_offer=true` en el evento `ready` como capacidad del contrato APK/backend. `single_turn` lo había cambiado a `false`, aunque las respuestas individuales ya enviaban `offered_more=false`; por eso se rechazaba el saludo y el vigilante reintentaba `VoiceService`.
-
-Se conserva `followup_offer=true` en `ready` para compatibilidad y el comportamiento de un turno sigue gobernado por `offered_more=false` en cada respuesta, además del retorno del backend a `wake`. No implica que se ofrezca continuar. Prueba añadida para distinguir el contrato de saludo de la oferta real. Pendiente desplegar este ajuste al teléfono y verificar la conexión.
