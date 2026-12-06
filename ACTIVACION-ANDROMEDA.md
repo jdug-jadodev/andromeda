@@ -189,3 +189,7 @@ Si `restart-all.sh` imprime «residente termino antes de quedar listo» pero uno
 - Primera configuración desplegada: `activation_mode: "tv"`. Se verificó `state: running`, puerto `11436`, `VoiceService` conectado y `/health` con `{"reachable": true}`; el hilo de TV consultaba cada 15 s.
 - **Corrección el mismo día:** el usuario aclaró que usa Andrómeda para **apagar la TV**. Con la TV encendida y la palabra apagada, el asistente no servía. Se cambió a `activation_mode: "always"` y se redesplegó `assistant.json`; se mantienen `0.32 s` / `0.90` y los distractores.
 - Con `always` la compuerta de TV no se crea; el uso principal vuelve a funcionar. La prueba pendiente es medir cuántas activaciones provoca el audio de Stremio/películas y, si son muchas, pasar a doble activación o KWS dedicado.
+
+### Retirada del cambio de un turno (5 de diciembre de 2026)
+
+Tras fallos observados por el usuario (carita triste/dormida y ausencia de respuesta), se revirtió el modo `single_turn` y su ajuste de saludo. Se conservan la activación por voz con `activation_mode: "always"`, los umbrales `0.32` / `0.90` y los distractores. No se atribuye la recuperación a pruebas sintéticas; queda pendiente verificar una interacción hablada en el teléfono.
