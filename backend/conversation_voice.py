@@ -999,18 +999,7 @@ def session(conn, detector, model, limit, resource_check, source='microphone', c
                                   **({'recoverable':True,'actions_executed':0} if continuous_voice else {})})
                             flow.reset(); completed_turn(continuous_voice); continue
                         say(answer, close_reason=close_reason, offered_more=offered_more)
-                    else:
-                        if continuous_voice:
-                            # A result that arrives after the bounded turn window
-                            # must not silently end the resident session. Android
-                            # accepts this failure only before any action or TTS
-                            # has started, then returns to the wake listener.
-                            model.memory.unanswered(turn['text'])
-                            emit({'type': 'error', 'reason': 'deadline', 'turn_id': turn['id'],
-                                  'recoverable': True, 'actions_executed': 0})
-                            flow.reset(); completed_turn(True)
-                            continue
-                        return
+                    else: return
                 elif state == 'executing':
                     response = timers.timed_out()
                     if response is not None:

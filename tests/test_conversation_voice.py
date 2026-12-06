@@ -170,10 +170,9 @@ class ConversationVoiceTests(unittest.TestCase):
                 model.cancel()
             model.owned.stop.assert_called_once(); self.assertIsNone(model.result); self.assertFalse(model.thread.is_alive())
 
-    def run_session(self, steps, *, ready=True, transcripts=None, answer='Hola.', entry=None, timer_trial=False, assistant_tools=False, guided_agenda=False, answers=None, continuous_voice=False, wake_on_pcm=False, initial_ms=100000, memory_setup=None,alarm_lifecycle=False,confirmed_volume=False,reminder_read=False,reminder_clarification=False,reminder_deletion=False,conversation_store=None,context_id=None,web_in_progress=False,complete_at=None):
+    def run_session(self, steps, *, ready=True, transcripts=None, answer='Hola.', entry=None, timer_trial=False, assistant_tools=False, guided_agenda=False, answers=None, continuous_voice=False, wake_on_pcm=False, initial_ms=100000, memory_setup=None,alarm_lifecycle=False,confirmed_volume=False,reminder_read=False,reminder_clarification=False,reminder_deletion=False,conversation_store=None,context_id=None):
         clock = [initial_ms]; events = []
         model = Mock(result=answer, error=None, context_metrics={})
-        model.web_in_progress = web_in_progress
         model.cancel_generation.return_value = True
         model.purge_cache.return_value = True
         model.memory = voice.ShortMemory(lambda: clock[0]); model.done = threading.Event()
@@ -196,7 +195,6 @@ class ConversationVoiceTests(unittest.TestCase):
             try: at, frames = next(iterator)
             except StopIteration: raise EOFError()
             clock[0] = at
-            if complete_at is not None and at >= complete_at: model.done.set()
             return frames(events) if callable(frames) else frames
         pump = Mock(); pump.poll.side_effect = poll
         with patch.dict(sys.modules, vosk=vosk), patch.object(voice, 'now_ms', side_effect=lambda: clock[0]), \
@@ -451,23 +449,6 @@ class ConversationVoiceTests(unittest.TestCase):
     def test_compute_deadline_discards_even_a_ready_result(self):
         events, model = self.run_session(self.utterance() + [(124000, [])], ready=False)
         self.assertEqual(events[-1]['reason'], 'deadline'); model.cancel.assert_called_once()
-
-    def test_late_result_in_continuous_voice_recovers_without_ending_session(self):
-        keepalive = [(at, [self.control('heartbeat')]) for at in range(104000, 160000, 4000)]
-        events, model = self.run_session(self.utterance() + keepalive + [(159830, [self.control('heartbeat')])],
-                                          ready=False, continuous_voice=True,
-                                          assistant_tools=True, guided_agenda=True, web_in_progress=True,
-                                          answer={'kind':'reply','text':'Hola.'}, complete_at=159830)
-        failures = [event for event in events if event['type'] == 'error']
-        self.assertTrue(failures, events)
-        failure = failures[0]
-        self.assertEqual(failure['reason'], 'deadline')
-        self.assertTrue(failure['recoverable'])
-        self.assertEqual(failure['actions_executed'], 0)
-        self.assertNotIn('say', [event['type'] for event in events])
-        self.assertEqual(next(event['state'] for event in events[events.index(failure) + 1:]
-                              if event['type'] == 'state'), 'command')
-        model.cancel.assert_called_once()
 
     def test_reply_without_tts_ack_does_not_enter_memory(self):
         events, model = self.run_session(self.utterance())
