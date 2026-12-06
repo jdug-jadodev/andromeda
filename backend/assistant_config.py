@@ -29,12 +29,6 @@ def load_settings():
     if not isinstance(distractors, bool):
         raise ValueError("Explicit wake_distractors boolean required")
     data["wake_distractors"] = distractors
-    # Un turno por llamada: responde breve y vuelve a la palabra clave. Solo se
-    # queda escuchando si una orden necesita un dato o una confirmación.
-    single_turn = data.get("single_turn", True)
-    if not isinstance(single_turn, bool):
-        raise ValueError("Explicit single_turn boolean required")
-    data["single_turn"] = single_turn
     return data
 
 

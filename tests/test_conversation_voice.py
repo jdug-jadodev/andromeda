@@ -170,7 +170,7 @@ class ConversationVoiceTests(unittest.TestCase):
                 model.cancel()
             model.owned.stop.assert_called_once(); self.assertIsNone(model.result); self.assertFalse(model.thread.is_alive())
 
-    def run_session(self, steps, *, ready=True, transcripts=None, answer='Hola.', entry=None, timer_trial=False, assistant_tools=False, guided_agenda=False, answers=None, continuous_voice=False, wake_on_pcm=False, initial_ms=100000, memory_setup=None,alarm_lifecycle=False,confirmed_volume=False,reminder_read=False,reminder_clarification=False,reminder_deletion=False,conversation_store=None,context_id=None,single_turn=False):
+    def run_session(self, steps, *, ready=True, transcripts=None, answer='Hola.', entry=None, timer_trial=False, assistant_tools=False, guided_agenda=False, answers=None, continuous_voice=False, wake_on_pcm=False, initial_ms=100000, memory_setup=None,alarm_lifecycle=False,confirmed_volume=False,reminder_read=False,reminder_clarification=False,reminder_deletion=False,conversation_store=None,context_id=None):
         clock = [initial_ms]; events = []
         model = Mock(result=answer, error=None, context_metrics={})
         model.cancel_generation.return_value = True
@@ -202,7 +202,7 @@ class ConversationVoiceTests(unittest.TestCase):
                 patch.object(voice.time, 'time', return_value=1792328400):
             voice.session(Mock(), detector, model, 0 if continuous_voice else 90, lambda: True, 'synthetic_pcm', entry=entry(clock) if entry else None,
                           timer_trial=timer_trial, assistant_tools=assistant_tools, guided_agenda=guided_agenda,continuous_voice=continuous_voice,alarm_lifecycle=alarm_lifecycle,confirmed_volume=confirmed_volume,reminder_read=reminder_read,reminder_clarification=reminder_clarification,reminder_deletion=reminder_deletion,
-                          conversation_store=conversation_store, context_id=context_id, single_turn=single_turn)
+                          conversation_store=conversation_store, context_id=context_id)
         return events, model
 
     @staticmethod
@@ -261,27 +261,6 @@ class ConversationVoiceTests(unittest.TestCase):
         self.assertEqual(events[0]['input_source'], 'synthetic_pcm'); self.assertFalse(events[0]['actions_enabled'])
         self.assertEqual(events[-1]['state'], 'command'); self.assertEqual(events[-1]['trigger'], 'followup')
         self.assertEqual(len(model.memory.pairs), 1); model.cancel.assert_called_once()
-
-    def test_single_turn_returns_to_wake_after_one_acknowledged_reply(self):
-        events, model = self.run_session(self.utterance() + [(101000, self.ack_last)], single_turn=True)
-        self.assertEqual([e['type'] for e in events], ['ready', 'state', 'thinking', 'say', 'state'])
-        self.assertEqual(events[-1]['state'], 'wake')
-        self.assertFalse(events[0]['followup_offer'])
-        self.assertFalse(any(e.get('trigger') == 'followup' for e in events))
-        self.assertFalse(next(e for e in events if e['type'] == 'say')['offered_more'])
-        self.assertEqual(len(model.memory.pairs), 1)
-
-    def test_continue_listening_only_for_pending_order_data(self):
-        turn = {'automatic': False}
-        idle = Mock(pending_dialogue=False, pending_confirm=None)
-        waiting = Mock(pending_dialogue=True, pending_confirm=None)
-        confirming = Mock(pending_dialogue=False, pending_confirm={'text': 'comprar pan'})
-        self.assertFalse(voice.continue_listening(idle, turn, True))
-        self.assertTrue(voice.continue_listening(waiting, turn, True))
-        self.assertTrue(voice.continue_listening(confirming, turn, True))
-        # Modo clásico: conserva el turno de seguimiento salvo avisos automáticos.
-        self.assertTrue(voice.continue_listening(None, turn, False))
-        self.assertFalse(voice.continue_listening(None, {'automatic': True}, False))
 
     def test_sqlite_persists_human_immediately_and_answer_only_after_tts_done(self):
         from conversation_store import ConversationStore

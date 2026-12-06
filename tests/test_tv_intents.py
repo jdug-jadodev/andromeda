@@ -53,7 +53,9 @@ class TvIntentsTests(unittest.TestCase):
              patch('tv_control.status') as status:
             response = tools._tv_result({'kind': 'tv_power_off'})
 
-        self.assertEqual(response, {'text': 'Apagando la TV.'})
+        self.assertEqual(response, {
+            'text': 'Envié la orden de apagado, pero no puedo confirmar si la TV quedó apagada.'
+        })
         status.assert_not_called()
 
 
