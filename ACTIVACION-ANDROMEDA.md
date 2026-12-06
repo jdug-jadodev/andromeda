@@ -156,15 +156,18 @@ Cada línea es `{"event":"activation","confidence":0.93,"at":...}`. Si en una ho
 Backend: `assistant_config.py`, `assistant.json`, `spanish_wake.py`, `conversation_voice.py`, `resident_voice.py`, `tv_control.py` (y `deploy-backend.sh` ya los incluye). El `assistant.json` del piloto debe quedar en `/opt/doha-voice/pilot/assistant.json`; si el archivo instalado tiene `wake_enabled: false`, el residente arrancará en modo botón.
 
 ```powershell
-# 1. Subir backend y configuración a /data/local/tmp
+# 1. Subir solo los archivos que cambian a /data/local/tmp
 foreach ($f in "assistant_config.py","spanish_wake.py","conversation_voice.py","resident_voice.py","tv_control.py") {
   adb -s ZY227BCQ85 push "backend\$f" "/data/local/tmp/$f"
 }
-adb -s ZY227BCQ85 push deploy-backend.sh /data/local/tmp/deploy-backend.sh
 adb -s ZY227BCQ85 push config\assistant.json /data/local/tmp/assistant.json
-# 2. Copiar al piloto (deploy-backend.sh ya incluye los .py y assistant.json)
-adb -s ZY227BCQ85 shell "su -c 'sh /data/local/tmp/deploy-backend.sh'"
-adb -s ZY227BCQ85 shell "su -c 'cp /data/local/tmp/assistant.json /data/local/linux/debian-final/opt/doha-voice/pilot/assistant.json && chown 10218:10218 /data/local/linux/debian-final/opt/doha-voice/pilot/assistant.json && chmod 640 /data/local/linux/debian-final/opt/doha-voice/pilot/assistant.json'"
+# 2. Copiar al piloto de forma dirigida.
+#    No uses deploy-backend.sh si no están los 25 módulos en /data/local/tmp:
+#    el script hace `set -eu` y aborta al primer archivo que falte.
+$P = "/data/local/linux/debian-final/opt/doha-voice/pilot"
+foreach ($f in "assistant_config.py","spanish_wake.py","conversation_voice.py","resident_voice.py","tv_control.py","assistant.json") {
+  adb -s ZY227BCQ85 shell "su -c 'cp /data/local/tmp/$f $P/$f && chown 10218:10218 $P/$f && chmod 640 $P/$f'"
+}
 ```
 
 Después, reiniciar con `restart-all.sh` y comprobar `andromeda-resident-control.sh status`:
@@ -173,3 +176,14 @@ Después, reiniciar con `restart-all.sh` y comprobar `andromeda-resident-control
 adb -s ZY227BCQ85 shell "su -c 'sh /data/local/doha-voice/restart-all.sh'"
 adb -s ZY227BCQ85 shell "su -c 'sh /data/local/doha-voice/andromeda-resident-control.sh status'"
 ```
+
+Si `restart-all.sh` imprime «residente termino antes de quedar listo» pero unos segundos después el proceso aparece vivo, es una carrera del propio script: comprobar con `status`, `ss -lnt` (puerto 11436) y que `ss -tnp | grep 11436` muestre la app conectada. En el despliegue del 5 de diciembre el residente arrancó 3 s después del mensaje y quedó `state: running`.
+
+### Despliegue realizado (5 de diciembre de 2026)
+
+- Commit `64fba03` (y `73d7550` solo documentación), subido a `main`.
+- Backend `assistant_config.py`, `spanish_wake.py`, `conversation_voice.py`, `resident_voice.py`, `tv_control.py` y `config/assistant.json` copiados al piloto; respaldo previo en `assistant.json.pre-tv.bak`.
+- `assistant_config.SETTINGS` importado dentro del chroot confirma `wake_enabled: true`, `activation_mode: "tv"`, `0.32 s`, `0.90` y distractoradores activos.
+- Resident `state: running`, puerto `11436` escuchando y `VoiceService` conectado (`ESTAB`).
+- La TV respondió `/health` con `{"reachable": true}` y el hilo nuevo la consulta cada 15 s (`/data/local/tmp/tvapi.log`), prueba de que la compuerta está activa.
+- Aún **no** se completó la prueba de aceptación con película real; es el paso siguiente.
